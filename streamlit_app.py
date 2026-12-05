@@ -757,6 +757,156 @@ use_tr = True  # 強制繁體顯示
 def T(s: str) -> str:
     return to_tr(s) if use_tr else s
 
+
+_PILLAR_RE = re.compile(
+    r"四柱[：:]\s*"
+    r"([甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥])\s+"
+    r"([甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥])\s+"
+    r"([甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥])\s+"
+    r"([甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥])"
+)
+_DAYUN_GZ_RE = re.compile(
+    r"^\s*\d+\s+([甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥])"
+)
+# 原盤常用簡稱。對得上就不重複開一列。
+_SHENSHA_ALIASES = {
+    "天乙贵人": ("天乙",),
+    "天德": ("天德",),
+    "月德": ("月德",),
+    "文昌": ("文昌",),
+    "学堂": ("学堂", "學堂"),
+    "词馆": ("词馆", "詞館"),
+    "将星": ("将星", "將星"),
+    "华盖": ("华盖", "華蓋"),
+    "驿马": ("驿马", "驛馬"),
+    "天医": ("天医", "天醫"),
+    "禄神": ("禄神", "祿神"),
+    "金舆": ("金舆", "金輿"),
+    "羊刃": ("羊刃", "陽刃"),
+    "劫煞": ("劫煞", "劫殺"),
+    "灾煞": ("灾煞", "災煞"),
+    "亡神": ("亡神",),
+    "桃花/咸池": ("桃花", "咸池", "鹹池"),
+    "孤辰": ("孤辰",),
+    "寡宿": ("寡宿",),
+    "空亡/旬空": ("空亡", "旬空"),
+    "元辰": ("元辰",),
+    "血刃": ("血刃",),
+}
+
+
+def build_chart_supplement(output, year, month, day, hour, minute, use_gregorian, is_leap, female) -> str:
+    """Clock, luck direction, and spirits that the main chart does not already state.
+
+    Pillars, scores, and luck-cycle ages stay with the original reading.
+    This note is omitted wherever it would name a different four-pillar set.
+    """
+    try:
+        import pai_pan
+        from datetime import date as _date
+    except Exception:
+        return ""
+
+    hour = int(hour)
+    minute = int(minute)
+    sex = "女" if female else "男"
+
+    if use_gregorian:
+        sy, sm, sd = int(year), int(month), int(day)
+    else:
+        if not (Lunar and Solar):
+            return ""
+        try:
+            month_ = -int(month) if is_leap else int(month)
+            lunar = Lunar.fromYmdHms(int(year), month_, int(day), hour, minute, 0)
+            solar = lunar.getSolar()
+            sy, sm, sd = solar.getYear(), solar.getMonth(), solar.getDay()
+        except Exception:
+            return ""
+
+    try:
+        result = pai_pan.compute(_date(sy, sm, sd), hour=hour, minute=minute, sex=sex)
+    except Exception:
+        return ""
+
+    pillars = result["pillars"]
+    ref = tuple(pillars[key][0] + pillars[key][1] for key in ("year", "month", "day", "hour"))
+    if any((not item) or item[0] == "未" or "未知" in item for item in ref):
+        return ""
+
+    found = _PILLAR_RE.search(output or "")
+    orig = found.groups() if found else None
+    pillars_match = bool(orig) and tuple(orig) == ref
+    # 夜子時只動日柱（時干隨日干），時支仍是子。年柱、月柱、時支一致才補一句，不另列四柱。
+    year_month_ok = bool(orig) and orig[0] == ref[0] and orig[1] == ref[1]
+    hour_branch_zi = bool(orig) and orig[3][1] == "子" and ref[3][1] == "子"
+    night_zi = hour >= 23 and year_month_ok and hour_branch_zi and not pillars_match
+
+    # A disagreeing chart is not shown. Known edges only add a caution.
+    if not pillars_match and not night_zi:
+        warnings = set(result.get("warnings") or [])
+        cautions = []
+        if "节气交界" in warnings:
+            cautions.append("出生時刻距換節不足一日，年柱、月柱採用原盤")
+        if "立春前后" in warnings:
+            cautions.append("出生時刻距立春不足一日，年柱採用原盤")
+        if not cautions:
+            return ""
+        return to_tr("【排盤補註】" + "。".join(cautions) + "。")
+
+    shichen = pai_pan.hour_to_shichen(hour, minute)
+    bits = [f"{shichen}時（{hour:02d}:{minute:02d}）"]
+    if result.get("zishi") == "早子时":
+        bits[0] += "，早子時"
+    elif result.get("zishi") == "夜子时":
+        bits[0] += "，夜子時"
+    if night_zi:
+        bits.append("日柱採用原盤")
+
+    if pillars_match:
+        orig_gz = []
+        for line in (output or "").splitlines():
+            matched = _DAYUN_GZ_RE.match(line)
+            if matched:
+                orig_gz.append(matched.group(1))
+        ref_gz = [gz for seq, _ages, gz in result["dayun_rows"] if str(seq).isdigit()]
+        if orig_gz and ref_gz and orig_gz[:6] == ref_gz[:6]:
+            bits.append("大運順排" if result["forward"] else "大運逆排")
+
+        extra = []
+        for line in result["shensha_lines"]:
+            matched = re.match(r"^- (.+?) — 见于(.+?) — ", line)
+            if not matched:
+                continue
+            raw_name, places = matched.group(1), matched.group(2)
+            keys = [to_tr(part) for part in re.split(r"[/／]", raw_name) if part]
+            keys.extend(to_tr(alias) for alias in _SHENSHA_ALIASES.get(raw_name, ()))
+            if any(key and key in output for key in keys):
+                continue
+            extra.append(f"{to_tr(raw_name)}（{to_tr(places)}）")
+        if extra:
+            bits.append("神煞補見：" + "、".join(extra))
+
+        warnings = set(result.get("warnings") or [])
+        if "节气交界" in warnings:
+            bits.append("出生時刻距換節不足一日")
+        if "立春前后" in warnings:
+            bits.append("出生時刻距立春不足一日")
+        if pai_pan.near_shichen_boundary(hour, minute):
+            bits.append("出生時刻距時辰交界十五分鐘以內，時柱依所選鐘點")
+
+    return to_tr("【排盤補註】" + "。".join(bits) + "。")
+
+
+def insert_chart_note(output: str, note: str) -> str:
+    if not note:
+        return output
+    matched = re.search(r"四柱[：:][^\n]*", output)
+    block = "\n" + note.strip() + "\n"
+    if not matched:
+        return block + output
+    return output[: matched.end()] + block + output[matched.end() :]
+
 # 获取当前农历日期的函数
 def get_current_lunar_date():
     """获取当前农历日期"""
@@ -4383,22 +4533,22 @@ with st.container():
         zhi_cols = st.columns(4)
         
         with gan_cols[0]:
-            gan_year = st.text_input(T("年干"), value="甲", help=T("例如：甲、乙、丙、丁等"))
+            gan_year = st.text_input(T("年干"), value="甲")
         with gan_cols[1]:
-            gan_month = st.text_input(T("月干"), value="甲", help=T("例如：甲、乙、丙、丁等"))
+            gan_month = st.text_input(T("月干"), value="甲")
         with gan_cols[2]:
-            gan_day = st.text_input(T("日干"), value="甲", help=T("例如：甲、乙、丙、丁等"))
+            gan_day = st.text_input(T("日干"), value="甲")
         with gan_cols[3]:
-            gan_time = st.text_input(T("时干"), value="甲", help=T("例如：甲、乙、丙、丁等"))
+            gan_time = st.text_input(T("时干"), value="甲")
         
         with zhi_cols[0]:
-            zhi_year = st.text_input(T("年支"), value="子", help=T("例如：子、丑、寅、卯等"))
+            zhi_year = st.text_input(T("年支"), value="子")
         with zhi_cols[1]:
-            zhi_month = st.text_input(T("月支"), value="子", help=T("例如：子、丑、寅、卯等"))
+            zhi_month = st.text_input(T("月支"), value="子")
         with zhi_cols[2]:
-            zhi_day = st.text_input(T("日支"), value="子", help=T("例如：子、丑、寅、卯等"))
+            zhi_day = st.text_input(T("日支"), value="子")
         with zhi_cols[3]:
-            zhi_time = st.text_input(T("时支"), value="子", help=T("例如：子、丑、寅、卯等"))
+            zhi_time = st.text_input(T("时支"), value="子")
 
     # 计算按钮 - 居中且更大
     st.markdown("""
@@ -4490,6 +4640,8 @@ with st.container():
                 str(int(month)),
                 str(int(day)),
                 str(int(hour)),
+                "--minute",
+                str(int(minute)),
             ]
             if use_gregorian:
                 args.append("-g")
@@ -4583,6 +4735,21 @@ with st.container():
         # st.write(f"Debug: 解析结果 - 月令={month_zhi}, 時辰={hour_zhi}")
         if month_zhi and hour_zhi:
             output = add_personality_analysis(output, month_zhi, hour_zhi)
+
+        # 借鏡排盤只補原盤沒寫明的時辰、順逆與神煞，四柱仍以原盤為準
+        if not advanced_bazi:
+            note = build_chart_supplement(
+                output,
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                use_gregorian,
+                is_leap,
+                st.session_state.gender == "female",
+            )
+            output = insert_chart_note(output, note)
         
         # 顯示八字排盤結果
         if output:

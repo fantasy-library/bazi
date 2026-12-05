@@ -199,10 +199,14 @@ parser.add_argument('-b', action="store_true", default=False, help=u'直接输�
 parser.add_argument('-g', action="store_true", default=False, help=u'是否采用公历')
 parser.add_argument('-r', action="store_true", default=False, help=u'是否为闰月，仅仅使用于农历')
 parser.add_argument('-n', action="store_true", default=False, help=u'是否为女，默认为男')
+parser.add_argument('--minute', type=int, default=0, help=u'分钟，0-59，默认 0')
 parser.add_argument('--version', action='version',
                     version='%(prog)s 1.0 Rongzhong xu 2022 06 15')
 options = parser.parse_args()
 GENDER_FEMALE = options.n
+_minute = int(options.minute or 0)
+if _minute < 0 or _minute > 59:
+    _minute = 0
 
 Gans = collections.namedtuple("Gans", "year month day time")
 Zhis = collections.namedtuple("Zhis", "year month day time")
@@ -210,24 +214,28 @@ Zhis = collections.namedtuple("Zhis", "year month day time")
 print("-"*120)
 
 if options.b:
-    import sxtwl
     gans = Gans(year=options.year[0], month=options.month[0], 
                 day=options.day[0],  time=options.time[0])
     zhis = Gans(year=options.year[1], month=options.month[1], 
                 day=options.day[1],  time=options.time[1])
-    jds = sxtwl.siZhu2Year(getGZ(options.year), getGZ(options.month), getGZ(options.day), getGZ(options.time), options.start, int(options.end));
-    for jd in jds:
-        t = sxtwl.JD2DD(jd )
-        print("可能出生时间: python bazi.py -g %d %d %d %d :%d:%d"%(t.Y, t.M, t.D, t.h, t.m, round(t.s)))   
+    try:
+        import sxtwl
+    except ImportError:
+        sxtwl = None
+    if sxtwl is not None:
+        jds = sxtwl.siZhu2Year(getGZ(options.year), getGZ(options.month), getGZ(options.day), getGZ(options.time), options.start, int(options.end))
+        for jd in jds:
+            t = sxtwl.JD2DD(jd)
+            print("可能出生时间: python bazi.py -g %d %d %d %d :%d:%d"%(t.Y, t.M, t.D, t.h, t.m, round(t.s)))
     
 else:
 
     if options.g:
-        solar = Solar.fromYmdHms(int(options.year), int(options.month), int(options.day), int(options.time), 0, 0)
+        solar = Solar.fromYmdHms(int(options.year), int(options.month), int(options.day), int(options.time), _minute, 0)
         lunar = solar.getLunar()
     else:
         month_ = int(options.month)*-1 if options.r else int(options.month)
-        lunar = Lunar.fromYmdHms(int(options.year), month_, int(options.day),int(options.time), 0, 0)
+        lunar = Lunar.fromYmdHms(int(options.year), month_, int(options.day),int(options.time), _minute, 0)
         solar = lunar.getSolar()
 
     day = lunar
