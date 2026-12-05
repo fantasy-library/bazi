@@ -2,8 +2,10 @@ streamlit>=1.31
 bidict>=0.22
 lunar_python>=1.2
 colorama>=0.4
-sxtwl>=2.0
 opencc-python-reimplemented>=0.1.7
+# sxtwl is optional. Direct stem-branch entry lists possible birth years only when it is installed.
+# It is a native package and is omitted here so Streamlit Cloud can boot without building it.
+# sxtwl>=2.0
 # py-iztro and pythonmonkey are optional - required for Ziwei astrology feature
 # They require npm/Node.js which may not be available in all deployment environments
 # py-iztro>=0.1.5
