@@ -1,15 +1,20 @@
 import json
 import re
 import unittest
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 
 
 APP = Path(__file__).resolve().parents[1] / "streamlit_app.py"
+NESTED_APP = APP.parent / "bazi-master" / APP.name
 BASIS = "【讀盤依據與不確定性】"
 UNKNOWN = "本次已勾選「不清楚出生時辰」"
 USE_HOUR = "按所附排盤的時柱直接解讀"
+PLAIN_LANGUAGE = "先用白話說結論和實際影響"
+OPEN_EXAMPLES = "例子只示範思路，不是選材清單"
 
 
 def clipboard_text(panel):
@@ -18,6 +23,79 @@ def clipboard_text(panel):
     if not match or f"clipboard.writeText({match[1]})" not in frame.proto.srcdoc:
         raise AssertionError(f"Missing copy-button payload for {panel.label}")
     return json.loads(match[2])
+
+
+class AnalysisPromptStyleTests(unittest.TestCase):
+    def test_sidebar_prompts_use_plain_language_and_open_examples_in_both_apps(self):
+        for path in (APP, NESTED_APP):
+            with self.subTest(app=path.parent.name):
+                app = AppTest.from_file(str(path), default_timeout=45).run()
+                self.assertFalse(app.exception)
+                self.assertEqual(len(app.sidebar.expander), 12)
+                for panel in app.sidebar.expander:
+                    with self.subTest(panel=panel.label):
+                        copy = clipboard_text(panel)
+                        displayed, = [md.value for md in panel.markdown if PLAIN_LANGUAGE in md.value]
+                        for text in (displayed, copy):
+                            self.assertEqual(text.count(PLAIN_LANGUAGE), 1)
+                            self.assertIn("八字術語只在有助核對時使用", text)
+                            self.assertIn(OPEN_EXAMPLES, text)
+                            self.assertNotIn("請準備好，現在請接收", text)
+                            self.assertNotIn("[同上]", text)
+                            self.assertNotIn("[填入]", text)
+                            if "戰略分析" in panel.label:
+                                self.assertEqual(text.count("人物鏡像（可選）"), 1)
+                                self.assertIn("不同時代、地域或媒介", text)
+                                for section in ("優勢與卡點", "六維角色面板", "生存攻略", "近三年策略"):
+                                    self.assertIn(section, text)
+                                for filler in ("吐槽一招棋", "教練口令", "下一場見真章", "魔鬼教練"):
+                                    self.assertNotIn(filler, text)
+                                for anchor in ("楊修", "布蕾妮", "三國演義", "權力遊戲", "哈利波特"):
+                                    self.assertNotIn(anchor, text)
+                            elif "天象解讀" in panel.label:
+                                self.assertIn("自選能表現場景的媒介或畫風", text)
+                                self.assertNotIn("A majestic sun", text)
+                            elif "RPG 裝備" in panel.label:
+                                self.assertIn("名稱與效果自行創作", text)
+                                self.assertNotIn("破軍長矛", text)
+
+    def test_new_year_updates_planning_ranges_but_not_selected_forecast_year(self):
+        class TestClock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(*clock_date, 12, tzinfo=tz)
+
+        for path in (APP, NESTED_APP):
+            clock_date = (2026, 12, 31)
+            with self.subTest(app=path.parent.name), patch("datetime.datetime", TestClock):
+                app = AppTest.from_file(str(path), default_timeout=45).run()
+                app.number_input(key="liunian_year_input").set_value(2023)
+                for clock_date in ((2026, 12, 31), (2027, 1, 1), (2028, 1, 1)):
+                    year, month, day = clock_date
+                    with self.subTest(year=year):
+                        app.run()
+                        self.assertFalse(app.exception)
+                        for panel in app.sidebar.expander:
+                            copy = clipboard_text(panel)
+                            displayed, = [
+                                md.value for md in panel.markdown if PLAIN_LANGUAGE in md.value
+                            ]
+                            for text in (displayed, copy):
+                                self.assertIn(f"提示詞產生於西元{year}年{month}月{day}日", text)
+                                self.assertIn("若基準年不同，重算「今年」及後續年份與標題", text)
+                                if any(topic in panel.label for topic in ("健康解讀", "進學之道")):
+                                    self.assertIn(f"{year}–{year + 4}", text)
+                                elif "職涯規劃" in panel.label:
+                                    self.assertIn("從基準日到該年年底是第一期，再逐年寫後四年", text)
+                                    if path == APP:
+                                        self.assertIn(f"五年職涯行動（{year}–{year + 4}）", text)
+                                elif "數據版圖" in panel.label:
+                                    self.assertIn(f"{year}–{year + 9}", text)
+                                elif "流年預演" in panel.label:
+                                    self.assertIn("本報告選定西元 2023 年", text)
+                                    self.assertIn("已選定的流年預演目標年不變", text)
+                            if "流年預演" in panel.label:
+                                self.assertIn("2023年 (癸卯年) 流月天干地支表", copy)
 
 
 class AnalysisPromptTests(unittest.TestCase):
