@@ -15,6 +15,21 @@ UNKNOWN = "本次已勾選「不清楚出生時辰」"
 USE_HOUR = "按所附排盤的時柱直接解讀"
 PLAIN_LANGUAGE = "先用白話說結論和實際影響"
 OPEN_EXAMPLES = "例子只示範思路，不是選材清單"
+EXAMPLE_LABEL = "只示範具體程度，請另選情境："
+EXAMPLE_DETAILS = {
+    "基礎分析": "先確認誰拍板",
+    "數據版圖": "做得出來",
+    "流年預演": "可取消的場地",
+    "家庭總論": "週四前確認",
+    "戰略分析": "離開演只剩半小時",
+    "健康解讀": "試一週把它們留到隔天",
+    "進學之道": "合上筆記做一道同型題",
+    "職涯規劃": "看是否少一次補件",
+    "天象解讀": "同一條路先被水截斷",
+    "情感解碼": "下次能早點確定嗎",
+    "財富戰略": "先核對訂金何時入帳",
+    "RPG 裝備": "跨一格，但用完不能再接其他行動",
+}
 
 
 def clipboard_text(panel):
@@ -34,6 +49,7 @@ class AnalysisPromptStyleTests(unittest.TestCase):
                 self.assertEqual(len(app.sidebar.expander), 12)
                 for panel in app.sidebar.expander:
                     with self.subTest(panel=panel.label):
+                        topic = panel.label.split(" ", 1)[1].replace("家族分析", "家庭總論")
                         copy = clipboard_text(panel)
                         displayed, = [md.value for md in panel.markdown if PLAIN_LANGUAGE in md.value]
                         for text in (displayed, copy):
@@ -43,9 +59,17 @@ class AnalysisPromptStyleTests(unittest.TestCase):
                             self.assertNotIn("請準備好，現在請接收", text)
                             self.assertNotIn("[同上]", text)
                             self.assertNotIn("[填入]", text)
+                            example, = [line for line in text.splitlines() if EXAMPLE_LABEL in line]
+                            self.assertIn(EXAMPLE_DETAILS[topic], example)
                             if "戰略分析" in panel.label:
-                                self.assertEqual(text.count("人物鏡像（可選）"), 1)
-                                self.assertIn("不同時代、地域或媒介", text)
+                                self.assertEqual(text.count("人物鏡像："), 1)
+                                self.assertIn("會先做哪一步", text)
+                                self.assertIn("再改變一個關鍵條件", text)
+                                self.assertIn("不限時代、地域或媒介", text)
+                                self.assertIn("列出姓名與出處", text)
+                                self.assertIn("那一次他遇到什麼限制、實際怎麼選", text)
+                                self.assertIn("哪個條件不同而不能照搬", text)
+                                self.assertIn("沒把握就省略", text)
                                 for section in ("優勢與卡點", "六維角色面板", "生存攻略", "近三年策略"):
                                     self.assertIn(section, text)
                                 for filler in ("吐槽一招棋", "教練口令", "下一場見真章", "魔鬼教練"):
