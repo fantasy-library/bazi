@@ -189,6 +189,143 @@ def format_output(text: str) -> str:
     return t + "\n"
 
 
+_GAN_CHARS = set("甲乙丙丁戊己庚辛壬癸")
+_ZHI_CHARS = set("子丑寅卯辰巳午未申酉戌亥")
+_PILLAR_LABELS = ("年柱", "月柱", "日柱", "時柱")
+
+
+def parse_bazi_pillar_layout(output: str) -> list[dict] | None:
+    """Parse four pillars and stem/branch ten-god labels from formatted bazi text."""
+    if not output:
+        return None
+    m = re.search(r"四柱[：:]\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", output)
+    if not m:
+        return None
+
+    columns = []
+    for idx in range(4):
+        pillar = m.group(idx + 1)
+        if len(pillar) < 2 or pillar[0] not in _GAN_CHARS or pillar[1] not in _ZHI_CHARS:
+            return None
+        columns.append(
+            {
+                "pillar": pillar,
+                "gan": pillar[0],
+                "zhi": pillar[1],
+                "gan_shen": "—",
+                "zhi_shen": "—",
+            }
+        )
+
+    gans = [c["gan"] for c in columns]
+    zhis = [c["zhi"] for c in columns]
+
+    for line in output.splitlines():
+        tokens = line.split()
+        if len(tokens) >= 8 and tokens[:4] == gans:
+            for i in range(4):
+                token = tokens[4 + i]
+                if i == 2 and token in ("--", "—", "-"):
+                    columns[i]["gan_shen"] = "日主"
+                else:
+                    columns[i]["gan_shen"] = token
+            break
+
+    for line in output.splitlines():
+        if "四柱" not in line:
+            continue
+        before = line.split("四柱", 1)[0].split()
+        for i in range(len(before) - 3):
+            if before[i : i + 4] == zhis:
+                shen = before[i + 4 : i + 8]
+                if len(shen) == 4:
+                    for j in range(4):
+                        columns[j]["zhi_shen"] = shen[j]
+                break
+        break
+
+    if columns[2]["gan_shen"] in ("--", "—", "-"):
+        columns[2]["gan_shen"] = "日主"
+
+    return columns
+
+
+def format_pillar_chart_text(columns: list[dict]) -> str:
+    """Compact monospace-friendly four-pillar chart for display or clipboard."""
+    def row(cells: list[str]) -> str:
+        return "  ".join(f"{c:^4}" for c in cells)
+
+    pillars = [c["pillar"] for c in columns]
+    gans = [c["gan"] for c in columns]
+    zhis = [c["zhi"] for c in columns]
+    gan_shens = [c["gan_shen"] for c in columns]
+    zhi_shens = [c["zhi_shen"] for c in columns]
+
+    lines = [
+        "【四柱一覽】",
+        row(list(_PILLAR_LABELS)),
+        row(gans),
+        row(gan_shens),
+        row(zhis),
+        row(zhi_shens),
+        row(pillars),
+    ]
+    return "\n".join(lines)
+
+
+def render_pillar_chart_html(columns: list[dict]) -> str:
+    """Render a readable four-pillar grid (干支成對、不再拆成兩行)."""
+    header = "".join(f"<th>{label}</th>" for label in _PILLAR_LABELS)
+    pillar_cells = "".join(
+        f'<td class="bz-pillar"><span class="bz-gan">{c["gan"]}</span>'
+        f'<span class="bz-zhi">{c["zhi"]}</span>'
+        f'<div class="bz-pillar-gz">{c["pillar"]}</div></td>'
+        for c in columns
+    )
+    gan_cells = "".join(f'<td>{c["gan"]}</td>' for c in columns)
+    gan_shen_cells = "".join(f'<td class="bz-muted">{c["gan_shen"]}</td>' for c in columns)
+    zhi_cells = "".join(f'<td>{c["zhi"]}</td>' for c in columns)
+    zhi_shen_cells = "".join(f'<td class="bz-muted">{c["zhi_shen"]}</td>' for c in columns)
+
+    return f"""
+<style>
+.bz-chart-wrap {{ margin: 0.5rem 0 1.25rem 0; }}
+.bz-chart {{ width: 100%; border-collapse: collapse; text-align: center; font-size: 1.05rem; }}
+.bz-chart th {{ font-weight: 600; color: #555; padding: 8px 6px; border-bottom: 2px solid #667eea; }}
+.bz-chart td {{ padding: 10px 6px; border-bottom: 1px solid #e8e8e8; }}
+.bz-chart tr.bz-row-label td:first-child,
+.bz-chart tr.bz-row-label th:first-child {{ text-align: right; color: #777; font-size: 0.85rem; white-space: nowrap; padding-right: 12px; }}
+.bz-pillar {{ background: linear-gradient(180deg, #f8f9ff 0%, #ffffff 100%); }}
+.bz-gan {{ display: block; font-size: 1.45rem; font-weight: 700; color: #3d4a7a; line-height: 1.2; }}
+.bz-zhi {{ display: block; font-size: 1.45rem; font-weight: 700; color: #764ba2; line-height: 1.2; margin-top: 2px; }}
+.bz-pillar-gz {{ margin-top: 6px; font-size: 0.8rem; color: #888; letter-spacing: 0.08em; }}
+.bz-muted {{ color: #666; font-size: 0.95rem; }}
+</style>
+<div class="bz-chart-wrap">
+<table class="bz-chart">
+<thead><tr>{header}</tr></thead>
+<tbody>
+<tr class="bz-row-label"><td class="bz-muted">干支</td>{pillar_cells}</tr>
+<tr class="bz-row-label"><td class="bz-muted">天干</td>{gan_cells}</tr>
+<tr class="bz-row-label"><td class="bz-muted">天干十神</td>{gan_shen_cells}</tr>
+<tr class="bz-row-label"><td class="bz-muted">地支</td>{zhi_cells}</tr>
+<tr class="bz-row-label"><td class="bz-muted">地支十神</td>{zhi_shen_cells}</tr>
+</tbody>
+</table>
+</div>
+"""
+
+
+def prepend_pillar_chart_to_output(output: str) -> str:
+    columns = parse_bazi_pillar_layout(output)
+    if not columns:
+        return output
+    chart = format_pillar_chart_text(columns)
+    if chart in output:
+        return output
+    return chart + "\n\n" + output.lstrip()
+
+
 def parse_current_dayun(output: str, birth_year: int, birth_month: int, birth_day: int) -> str:
     """Parse the output to find current dayun based on current age.
     
@@ -3080,9 +3217,12 @@ with st.container():
             st.markdown(f"### 📊 {T('八字排盤結果')}")
             if unknown_hour:
                 st.info(f"ℹ️ {T('不清楚出生時辰')}（{T('時柱及時辰相關分析僅供參考')}）")
+
+            pillar_columns = parse_bazi_pillar_layout(output)
+            output_for_copy = prepend_pillar_chart_to_output(output)
             
             # 复制到剪贴板按钮 - 八字排盤結果版（更明显）
-            output_escaped = json.dumps(output)
+            output_escaped = json.dumps(output_for_copy)
             copy_output_html = f"""
             <div style="margin-bottom: 15px;">
             <button id="copyBaziOutputBtn" style="
@@ -3131,10 +3271,13 @@ with st.container():
             }});
             </script>
             """
+            if pillar_columns:
+                st.markdown(render_pillar_chart_html(pillar_columns), unsafe_allow_html=True)
+
             st.components.v1.html(copy_output_html, height=80)
-            
+            st.caption("下方為完整排盤文字（複製時會含上方【四柱一覽】對照）")
             st.markdown(f"```\n{output}\n```")
-            st.session_state.bazi_output = output
+            st.session_state.bazi_output = output_for_copy
 
 
 
