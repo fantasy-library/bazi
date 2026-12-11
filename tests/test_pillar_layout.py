@@ -37,3 +37,10 @@ def test_format_pillar_chart_text_contains_aligned_pillars():
 def test_prepend_pillar_chart_once():
     out = _mod.prepend_pillar_chart_to_output(SAMPLE.strip())
     assert out.count("【四柱一覽】") == 1
+
+
+def test_pillar_html_header_aligns_with_row_labels():
+    cols = _mod.parse_bazi_pillar_layout(SAMPLE)
+    html = _mod.render_pillar_chart_html(cols)
+    assert '<th class="bz-corner"></th>' in html
+    assert html.index("bz-corner") < html.index("年柱")

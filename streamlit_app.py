@@ -252,8 +252,11 @@ def parse_bazi_pillar_layout(output: str) -> list[dict] | None:
 
 def format_pillar_chart_text(columns: list[dict]) -> str:
     """Compact monospace-friendly four-pillar chart for display or clipboard."""
-    def row(cells: list[str]) -> str:
-        return "  ".join(f"{c:^4}" for c in cells)
+
+    def row(label: str, cells: list[str]) -> str:
+        # 左側行名固定寬度，四柱每欄固定 6 字寬，避免複製後欄位錯位
+        body = "".join(f"{c:^6}" for c in cells)
+        return f"{label:<8}{body}"
 
     pillars = [c["pillar"] for c in columns]
     gans = [c["gan"] for c in columns]
@@ -263,19 +266,21 @@ def format_pillar_chart_text(columns: list[dict]) -> str:
 
     lines = [
         "【四柱一覽】",
-        row(list(_PILLAR_LABELS)),
-        row(gans),
-        row(gan_shens),
-        row(zhis),
-        row(zhi_shens),
-        row(pillars),
+        row("", list(_PILLAR_LABELS)),
+        row("天干", gans),
+        row("天干十神", gan_shens),
+        row("地支", zhis),
+        row("地支十神", zhi_shens),
+        row("干支", pillars),
     ]
     return "\n".join(lines)
 
 
 def render_pillar_chart_html(columns: list[dict]) -> str:
     """Render a readable four-pillar grid (干支成對、不再拆成兩行)."""
-    header = "".join(f"<th>{label}</th>" for label in _PILLAR_LABELS)
+    header = '<th class="bz-corner"></th>' + "".join(
+        f'<th class="bz-col-head">{label}</th>' for label in _PILLAR_LABELS
+    )
     pillar_cells = "".join(
         f'<td class="bz-pillar"><span class="bz-gan">{c["gan"]}</span>'
         f'<span class="bz-zhi">{c["zhi"]}</span>'
@@ -290,11 +295,13 @@ def render_pillar_chart_html(columns: list[dict]) -> str:
     return f"""
 <style>
 .bz-chart-wrap {{ margin: 0.5rem 0 1.25rem 0; }}
-.bz-chart {{ width: 100%; border-collapse: collapse; text-align: center; font-size: 1.05rem; }}
+.bz-chart {{ width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; font-size: 1.05rem; }}
 .bz-chart th {{ font-weight: 600; color: #555; padding: 8px 6px; border-bottom: 2px solid #667eea; }}
 .bz-chart td {{ padding: 10px 6px; border-bottom: 1px solid #e8e8e8; }}
-.bz-chart tr.bz-row-label td:first-child,
-.bz-chart tr.bz-row-label th:first-child {{ text-align: right; color: #777; font-size: 0.85rem; white-space: nowrap; padding-right: 12px; }}
+.bz-corner {{ width: 5.5rem; border-bottom: 2px solid transparent !important; }}
+.bz-col-head {{ width: auto; }}
+.bz-chart tr.bz-row-label th.bz-row-head,
+.bz-chart tr.bz-row-label td.bz-row-head {{ text-align: right; color: #777; font-size: 0.85rem; font-weight: 500; white-space: nowrap; padding-right: 12px; vertical-align: middle; }}
 .bz-pillar {{ background: linear-gradient(180deg, #f8f9ff 0%, #ffffff 100%); }}
 .bz-gan {{ display: block; font-size: 1.45rem; font-weight: 700; color: #3d4a7a; line-height: 1.2; }}
 .bz-zhi {{ display: block; font-size: 1.45rem; font-weight: 700; color: #764ba2; line-height: 1.2; margin-top: 2px; }}
@@ -305,11 +312,11 @@ def render_pillar_chart_html(columns: list[dict]) -> str:
 <table class="bz-chart">
 <thead><tr>{header}</tr></thead>
 <tbody>
-<tr class="bz-row-label"><td class="bz-muted">干支</td>{pillar_cells}</tr>
-<tr class="bz-row-label"><td class="bz-muted">天干</td>{gan_cells}</tr>
-<tr class="bz-row-label"><td class="bz-muted">天干十神</td>{gan_shen_cells}</tr>
-<tr class="bz-row-label"><td class="bz-muted">地支</td>{zhi_cells}</tr>
-<tr class="bz-row-label"><td class="bz-muted">地支十神</td>{zhi_shen_cells}</tr>
+<tr class="bz-row-label"><th scope="row" class="bz-row-head bz-muted">干支</th>{pillar_cells}</tr>
+<tr class="bz-row-label"><th scope="row" class="bz-row-head bz-muted">天干</th>{gan_cells}</tr>
+<tr class="bz-row-label"><th scope="row" class="bz-row-head bz-muted">天干十神</th>{gan_shen_cells}</tr>
+<tr class="bz-row-label"><th scope="row" class="bz-row-head bz-muted">地支</th>{zhi_cells}</tr>
+<tr class="bz-row-label"><th scope="row" class="bz-row-head bz-muted">地支十神</th>{zhi_shen_cells}</tr>
 </tbody>
 </table>
 </div>
