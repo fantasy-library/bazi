@@ -283,8 +283,7 @@ def render_pillar_chart_html(columns: list[dict]) -> str:
     )
     pillar_cells = "".join(
         f'<td class="bz-pillar"><span class="bz-gan">{c["gan"]}</span>'
-        f'<span class="bz-zhi">{c["zhi"]}</span>'
-        f'<div class="bz-pillar-gz">{c["pillar"]}</div></td>'
+        f'<span class="bz-zhi">{c["zhi"]}</span></td>'
         for c in columns
     )
     gan_cells = "".join(f'<td>{c["gan"]}</td>' for c in columns)
@@ -305,7 +304,6 @@ def render_pillar_chart_html(columns: list[dict]) -> str:
 .bz-pillar {{ background: linear-gradient(180deg, #f8f9ff 0%, #ffffff 100%); }}
 .bz-gan {{ display: block; font-size: 1.45rem; font-weight: 700; color: #3d4a7a; line-height: 1.2; }}
 .bz-zhi {{ display: block; font-size: 1.45rem; font-weight: 700; color: #764ba2; line-height: 1.2; margin-top: 2px; }}
-.bz-pillar-gz {{ margin-top: 6px; font-size: 0.8rem; color: #888; letter-spacing: 0.08em; }}
 .bz-muted {{ color: #666; font-size: 0.95rem; }}
 </style>
 <div class="bz-chart-wrap">
