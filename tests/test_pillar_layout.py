@@ -44,3 +44,11 @@ def test_pillar_html_header_aligns_with_row_labels():
     html = _mod.render_pillar_chart_html(cols)
     assert '<th class="bz-corner"></th>' in html
     assert html.index("bz-corner") < html.index("年柱")
+
+
+def test_user_context_block_optional_fields():
+    empty = _mod.format_user_context_block(_mod._USER_CONTEXT_SKIP, _mod._USER_CONTEXT_SKIP)
+    assert empty == ""
+    text = _mod.format_user_context_block("單身", "有在上班")
+    assert "感情現況" in text and "工作現況" in text
+    assert "不參與排盤計算" in text

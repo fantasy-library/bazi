@@ -331,6 +331,40 @@ def prepend_pillar_chart_to_output(output: str) -> str:
     return chart + "\n\n" + output.lstrip()
 
 
+_USER_CONTEXT_SKIP = "（不填）"
+_RELATIONSHIP_OPTIONS = (
+    _USER_CONTEXT_SKIP,
+    "單身",
+    "有在意的人",
+    "有對象了",
+    "剛分手不久",
+    "已經結婚了",
+)
+_WORK_STATUS_OPTIONS = (
+    _USER_CONTEXT_SKIP,
+    "我是學生",
+    "正在找工作",
+    "有在上班",
+    "自己做生意",
+    "我是自由職業者",
+    "目前沒有工作",
+)
+
+
+def format_user_context_block(relationship: str, work_status: str) -> str:
+    """Append optional self-reported context for external AI interpretation."""
+    rel = (relationship or "").strip()
+    work = (work_status or "").strip()
+    lines = []
+    if rel and rel != _USER_CONTEXT_SKIP:
+        lines.append(f"感情現況（自述）：{rel}")
+    if work and work != _USER_CONTEXT_SKIP:
+        lines.append(f"工作現況（自述）：{work}")
+    if not lines:
+        return ""
+    return "【命主現況（選填，僅供解讀參考，不參與排盤計算）】\n" + "\n".join(lines)
+
+
 def parse_current_dayun(output: str, birth_year: int, birth_month: int, birth_day: int) -> str:
     """Parse the output to find current dayun based on current age.
     
@@ -1183,6 +1217,11 @@ with header_container:
         <p style="margin: 0; color: #636e72; font-size: 14px;">
             💡 {T("輸入你的出生時間")}<br>
             {T("若不清楚出生時辰，請勾選「不清楚出生時辰」；選單中的時間只作暫用。")}
+        </p>
+    </div>
+    <div style="margin-bottom: 20px; padding: 14px 16px; border-radius: 10px; border: 2px solid #1565c0; background: linear-gradient(135deg, #e3f2fd 0%, #f5f9ff 100%); box-shadow: 0 2px 8px rgba(21, 101, 192, 0.12);">
+        <p style="margin: 0; color: #0d47a1; font-size: 15px; font-weight: 700; line-height: 1.55;">
+            🔒 {T("本頁採用「即時運算、無資料庫」技術：您輸入的生辰僅用於當次排盤，應用程式本身不會將資料寫入資料庫或帳號檔案以作長期儲存。")}
         </p>
     </div>
     
@@ -2982,6 +3021,26 @@ with st.container():
         # 设置 gender_choice 用于后续逻辑
         gender_choice = T("男 ♂") if st.session_state.gender == 'male' else T("女 ♀")
 
+    with st.expander(T("💬 現況補充（選填）"), expanded=False):
+        st.caption(
+            T("以下不影響四柱計算，會附加在「八字排盤結果」末尾，供複製給 AI 時對照現實情境。")
+        )
+        ctx_cols = st.columns(2)
+        with ctx_cols[0]:
+            relationship_choice = st.radio(
+                T("有對象嗎？"),
+                options=list(_RELATIONSHIP_OPTIONS),
+                index=0,
+                key="user_relationship_context",
+            )
+        with ctx_cols[1]:
+            work_status_choice = st.radio(
+                T("工作還順利嗎？"),
+                options=list(_WORK_STATUS_OPTIONS),
+                index=0,
+                key="user_work_context",
+            )
+
     # 高级输入模式
     if advanced_bazi:
         st.markdown(f"""
@@ -3213,6 +3272,10 @@ with st.container():
                 st.session_state.gender == "female",
             )
             output = insert_chart_note(output, note)
+
+        user_context = format_user_context_block(relationship_choice, work_status_choice)
+        if user_context:
+            output = output.rstrip() + "\n\n" + user_context + "\n"
         
         # 顯示八字排盤結果
         if output:
