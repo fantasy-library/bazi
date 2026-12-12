@@ -331,35 +331,65 @@ def prepend_pillar_chart_to_output(output: str) -> str:
     return chart + "\n\n" + output.lstrip()
 
 
-_USER_CONTEXT_SKIP = "（不填）"
-_RELATIONSHIP_OPTIONS = (
-    _USER_CONTEXT_SKIP,
+_USER_CONTEXT_BLANK = "（不填）"
+_Q1_MAIN_ACTIVITY_OPTIONS = (
+    "讀書／進修",
+    "在職（受僱）",
+    "自己做生意／自由職業",
+    "求職中／轉職中",
+    "照顧家庭／家務",
+    "退休",
+    "暫無工作或其他",
+)
+_Q2_RELATIONSHIP_OPTIONS = (
+    _USER_CONTEXT_BLANK,
     "單身",
-    "有在意的人",
-    "有對象了",
-    "剛分手不久",
-    "已經結婚了",
+    "有在意的人（未確立關係）",
+    "交往中",
+    "已婚／同居",
+    "分居或離異",
+    "喪偶",
+    "不想說／不適用",
 )
-_WORK_STATUS_OPTIONS = (
-    _USER_CONTEXT_SKIP,
-    "我是學生",
-    "正在找工作",
-    "有在上班",
-    "自己做生意",
-    "我是自由職業者",
-    "目前沒有工作",
+_Q3_LIFE_STAGE_OPTIONS = (
+    _USER_CONTEXT_BLANK,
+    "一切穩定，想了解整體走向",
+    "正面臨一個重要決定（轉工、搬遷、結婚、投資等）",
+    "遇到困難或壓力，想找出路",
+    "對未來感到迷惘，沒有明確方向",
+    "只是好奇，沒有特定情況",
 )
 
 
-def format_user_context_block(relationship: str, work_status: str) -> str:
+def format_user_context_block(
+    main_activities: list[str] | None,
+    main_activity_other: str,
+    relationship: str,
+    relationship_note: str,
+    life_stage: str,
+) -> str:
     """Append optional self-reported context for external AI interpretation."""
-    rel = (relationship or "").strip()
-    work = (work_status or "").strip()
     lines = []
-    if rel and rel != _USER_CONTEXT_SKIP:
-        lines.append(f"感情現況（自述）：{rel}")
-    if work and work != _USER_CONTEXT_SKIP:
-        lines.append(f"工作現況（自述）：{work}")
+    activities = [a for a in (main_activities or []) if a]
+    other = (main_activity_other or "").strip()
+    if activities:
+        lines.append(
+            "Q1. 目前主要在做什麼（自述，可多選）：" + "；".join(activities)
+        )
+    if other:
+        lines.append("Q1 補充（暫無工作或其他）：" + other)
+
+    rel = (relationship or "").strip()
+    if rel and rel != _USER_CONTEXT_BLANK:
+        lines.append("Q2. 感情／家庭狀況（自述）：" + rel)
+    rel_note = (relationship_note or "").strip()
+    if rel_note:
+        lines.append("Q2 補充：" + rel_note)
+
+    stage = (life_stage or "").strip()
+    if stage and stage != _USER_CONTEXT_BLANK:
+        lines.append("Q3. 目前階段（自述）：" + stage)
+
     if not lines:
         return ""
     return "【命主現況（選填，僅供解讀參考，不參與排盤計算）】\n" + "\n".join(lines)
@@ -3025,21 +3055,36 @@ with st.container():
         st.caption(
             T("以下不影響四柱計算，會附加在「八字排盤結果」末尾，供複製給 AI 時對照現實情境。")
         )
-        ctx_cols = st.columns(2)
-        with ctx_cols[0]:
-            relationship_choice = st.radio(
-                T("有對象嗎？"),
-                options=list(_RELATIONSHIP_OPTIONS),
-                index=0,
-                key="user_relationship_context",
-            )
-        with ctx_cols[1]:
-            work_status_choice = st.radio(
-                T("工作還順利嗎？"),
-                options=list(_WORK_STATUS_OPTIONS),
-                index=0,
-                key="user_work_context",
-            )
+        main_activities_choice = st.multiselect(
+            T("Q1. 你目前主要在做什麼？（可多選）"),
+            options=list(_Q1_MAIN_ACTIVITY_OPTIONS),
+            default=[],
+            key="user_q1_activities",
+        )
+        main_activity_other = st.text_input(
+            T("若選「暫無工作或其他」，或想補充說明（選填）"),
+            value="",
+            key="user_q1_other",
+            placeholder=T("例如：照顧長輩、兼職、準備考試"),
+        )
+        relationship_choice = st.radio(
+            T("Q2. 你目前的感情／家庭狀況？（單選，可補充）"),
+            options=list(_Q2_RELATIONSHIP_OPTIONS),
+            index=0,
+            key="user_q2_relationship",
+        )
+        relationship_note = st.text_input(
+            T("Q2 補充（選填）"),
+            value="",
+            key="user_q2_note",
+            placeholder=T("例如：剛結束一段關係、遠距、想結婚但未遇上"),
+        )
+        life_stage_choice = st.radio(
+            T("Q3. 你目前處於哪種階段？（單選）"),
+            options=list(_Q3_LIFE_STAGE_OPTIONS),
+            index=0,
+            key="user_q3_stage",
+        )
 
     # 高级输入模式
     if advanced_bazi:
@@ -3273,7 +3318,13 @@ with st.container():
             )
             output = insert_chart_note(output, note)
 
-        user_context = format_user_context_block(relationship_choice, work_status_choice)
+        user_context = format_user_context_block(
+            main_activities_choice,
+            main_activity_other,
+            relationship_choice,
+            relationship_note,
+            life_stage_choice,
+        )
         if user_context:
             output = output.rstrip() + "\n\n" + user_context + "\n"
         

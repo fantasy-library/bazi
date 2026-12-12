@@ -47,8 +47,14 @@ def test_pillar_html_header_aligns_with_row_labels():
 
 
 def test_user_context_block_optional_fields():
-    empty = _mod.format_user_context_block(_mod._USER_CONTEXT_SKIP, _mod._USER_CONTEXT_SKIP)
+    empty = _mod.format_user_context_block([], "", _mod._USER_CONTEXT_BLANK, "", _mod._USER_CONTEXT_BLANK)
     assert empty == ""
-    text = _mod.format_user_context_block("單身", "有在上班")
-    assert "感情現況" in text and "工作現況" in text
+    text = _mod.format_user_context_block(
+        ["在職（受僱）"],
+        "",
+        "交往中",
+        "遠距",
+        "遇到困難或壓力，想找出路",
+    )
+    assert "Q1." in text and "Q2." in text and "Q3." in text
     assert "不參與排盤計算" in text
