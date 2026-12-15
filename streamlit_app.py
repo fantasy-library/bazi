@@ -964,6 +964,33 @@ def T(s: str) -> str:
     return to_tr(s) if use_tr else s
 
 
+_REVIEW_PLAIN_READABILITY = (
+    "全文用平實白話，不故作高深；一般中學生能看懂每段在說什麼。"
+    "八字術語若出現，須用一句白話解釋。各段上文下理、結構完整：先說結論，再說盤據與條件，"
+    "最後說可做的一步，不跳步、不空泛堆詞。"
+)
+
+
+def append_independent_review(prompt: str, criteria: tuple[str, ...]) -> str:
+    """Append a short, topic-specific review protocol after an analysis prompt."""
+    all_criteria = criteria + (_REVIEW_PLAIN_READABILITY,)
+    numbered = "\n".join(f"{index}. {item}" for index, item in enumerate(all_criteria, 1))
+    block = f"""【獨立評審】
+驗收標準：
+{numbered}
+
+完成後，啟動 3 個獨立的子 Agent 擔任評審。只把交付物和驗收標準交給它們，不要提供製作過程。請它們逐條判斷是否達標，並附上具體證據與原因。
+
+根據評審的回饋持續修改、重新產出、再次送審，直到至少 2 個評審判定全部標準通過。不要為了通過而降低標準。在通過驗收之前，不要主動結束任務，也不要自行宣告完成，但最多迭代 5 輪；若仍未通過，請報告卡住的原因。
+
+最終交付：成品，以及一份簡短的驗收結果（每條標準是否通過、評審的主要意見）。
+
+使用提示：
+- 驗收標準盡量寫成「可判斷」的，例如「所有數字都有來源」，而不是「內容要專業」。
+- 能用工具直接驗證的項目（跑測試、檢查連結、核對干支表），先用工具驗證，再交給評審。"""
+    return prompt.rstrip() + "\n\n" + block + "\n"
+
+
 _PILLAR_RE = re.compile(
     r"四柱[：:]\s*"
     r"([甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥])\s+"
@@ -1307,6 +1334,80 @@ with st.sidebar:
 - 表達：先用白話說結論和實際影響，再補關鍵盤據。八字術語只在有助核對時使用，首次出現時簡解。
 - 發揮：例子只示範思路，不是選材清單。有助理解才用比喻，依盤面取捨細節。
 - 結尾：不列缺少的個人資料，不留待填欄。一般單盤不另寫「假設與不確定性」段；真有盤法差異，在受影響的判斷旁用一句交代，不在末尾重抄干支、起運或待核清單。"""
+    review_criteria = {
+        "基礎分析": (
+            "每個主判都有白話結論，並標出支持它的具體干支或十神。",
+            "至少寫出一個可先做的步驟，以及一個會改做法的條件。",
+            "沒有把示例情境寫成當事人經歷，也沒有要求先補履歷才交付。",
+            "沒有把身強寫成身體強壯，也沒有用無來源的「能量」代替盤據。",
+        ),
+        "數據版圖": (
+            "五行與十神的數字或強弱敘述能對回所附排盤，沒有另造分數。",
+            "十年表的起迄年與基準年一致，交運年有分段說明。",
+            "每個方向箭頭都寫明比較的是哪一個主題，而不是報酬率。",
+            "至少一項行動寫出做什麼、以及看什麼結果才算完成。",
+        ),
+        "流年預演": (
+            "開頭含目標年份、流年干支、對應大運與報告基準日。",
+            "十二個節月各有一列，起訖能對上所附流月表。",
+            "至少一項年度策略寫出節月、採取行動的訊號，以及退出或調整條件。",
+            "沒有把五行相戰寫成疾病、意外或官非的發生率。",
+        ),
+        "家庭總論": (
+            "每段關係判斷都寫出對應的十神與柱位（年、月、日或時）。",
+            "提到刑沖合時，先寫出干支與位置，再寫結論。",
+            "至少一項相處調整是可以試做的具體行為。",
+            "沒有推出誰患病、離開或壽數。",
+        ),
+        "戰略分析": (
+            "交付包含優勢與卡點、六維角色面板、生存攻略、近三年策略。",
+            "若寫人物鏡像，須有姓名、出處、那一次怎麼選，以及哪個條件不能照搬；沒把握則整段省略。",
+            "近三年每一年都有一個可觀察的做法。",
+            "沒有把特定作品人物寫成必用範例。",
+        ),
+        "健康解讀": (
+            "每項生活建議都對應一項盤象，並註明不是醫療診斷。",
+            "至少一個可在一週內試的小實驗，寫出做什麼、觀察什麼。",
+            "沒有指定病名、受傷部位或「高發月」。",
+            "歲運段落若談生活負荷，有對應的干支依據。",
+        ),
+        "進學之道": (
+            "只有命盤也能交付，沒有要求先交學習履歷。",
+            "含「運段｜關鍵干支作用｜學習傾向｜較合適的做法」。",
+            "沒有把盤面傾向換算成確切學位或分數。",
+            "至少一個學習做法寫出下一步與如何檢核。",
+        ),
+        "職涯規劃": (
+            "五年行動的年份與基準年一致：第一期到該年年底，其後再寫四年。",
+            "每一期至少一項行動寫出做什麼、看什麼結果。",
+            "沒有把命盤直接寫成已經錄取或已經升職。",
+            "建議能指出對應的十神或歲運，而不是只有勵志句。",
+        ),
+        "天象解讀": (
+            "主意象能指出對應的干支或五行。",
+            "畫面自選媒介或畫風，沒有套用固定的外語提示詞。",
+            "沒有從意象再推出必然發生的事件。",
+            "時柱若標成暫用，主畫面不把時柱當成已核實。",
+        ),
+        "情感解碼": (
+            "每段關係判斷都寫出對應的宮位或十神。",
+            "至少一個可直接使用的問法或下一步。",
+            "沒有評斷對方人品，也沒有預言分手日期。",
+            "沒有把解讀改成要求讀者先填的問卷。",
+        ),
+        "財富戰略": (
+            "等級判定所用的數字或門檻能對回排盤或文內已寫的規則。",
+            "文中明確寫出這不是真實投資建議。",
+            "每項財務做法都寫出要先核對的現實條件，而不是買賣指令。",
+            "沒有把某一步大運直接寫成必定發財。",
+        ),
+        "RPG 裝備": (
+            "裝備名稱與效果依本盤創作，不是固定武器清單。",
+            "每件裝備寫出對應盤象、使用時機與限制。",
+            "至少一項行動寫出使用後的代價。",
+            "沒有把遊戲敘事寫成現實預言。",
+        ),
+    }
     with st.expander(T("📋 基礎分析"), expanded=False):
         reference_text = T(f"""
 你是一位精通八字命理的資深分析師，深研《淵海子平》《三命通會》《滴天髓》《窮通寶鑑》。以子平法解讀結構，以現代生活說明命理意象；語氣冷靜、有同理心。讀者應能看懂：「哪幾個字支持這個讀法？放到我的生活，有什麼能觀察、能選擇？」
@@ -1355,6 +1456,7 @@ with st.sidebar:
 並列原判、使用者補充、保留或撤回之處及理由。若是抄錯月柱，指出更正後哪些十神或喜忌受影響；若盤面未改但生活描述不符，撤回該生活假設，不以「潛能未發揮」保住原判。必要時縮小建議的適用範圍，不把回覆寫成盤法獲證。
 
 """)
+        reference_text = append_independent_review(reference_text, review_criteria["基礎分析"])
         # 复制到剪贴板按钮 - 将纯文本存储在session state中
         # 提取纯文本内容（去除Markdown格式标记）
         # 使用正则表达式更安全地移除Markdown标记
@@ -1421,6 +1523,7 @@ with st.sidebar:
 **心法（OS）：** 解釋一處值得調整的失衡，不以「最少的五行」直接定用神。**行為（Protocol）：** 給出可試的做法、觀察期與停用條件，如「若交接常遺漏，試兩週列清單；沒有改善就換方法」。**環境（Hardware）：** 顏色或方位僅作提醒設計，不能保證成效。結語只點出本盤最值得試的一項行動。
 
 """)
+        dashboard_text = append_independent_review(dashboard_text, review_criteria["數據版圖"])
         # 复制到剪贴板按钮 - 八字數據版圖版
         dashboard_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', dashboard_text)
         dashboard_text_plain = re.sub(r'^#{1,4}\s+', '', dashboard_text_plain, flags=re.MULTILINE)
@@ -1555,6 +1658,7 @@ with st.sidebar:
 """)
         
         # Append schedule info to liunian_text for copying
+        schedule_info = append_independent_review(schedule_info, review_criteria["流年預演"])
         full_liunian_text = liunian_text + "\n\n" + schedule_info
 
         # 复制到剪贴板按钮 - 流年預演版
@@ -1656,6 +1760,7 @@ with st.sidebar:
 ### 4. 輸出品質與倫理
 繁體中文，約 1500–3000 字；以實際有根據的內容為準。保留六親、宮位、星曜與歲運的技術細節，但不向未在場家人下定論。報告用於釐清互動，不是心理治療；若當事人描述嚴重衝突、創傷或人身安全疑慮，優先回應其現實需求並建議合適的專業支持。
 """)
+        family_text = append_independent_review(family_text, review_criteria["家庭總論"])
         # 复制到剪贴板按钮 - 家庭命理分析師版
         family_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', family_text)
         family_text_plain = re.sub(r'^#{1,4}\s+', '', family_text_plain, flags=re.MULTILINE)
@@ -1723,6 +1828,7 @@ with st.sidebar:
 ### 5. 近三年策略
 從基準年起逐年看流年及所屬大運，交運年分段。每年只寫最有影響的變化及可做的準備；交運時間不明，就不判疊加效果。
 """)
+        strategy_text = append_independent_review(strategy_text, review_criteria["戰略分析"])
         # 复制到剪贴板按钮 - 战略版
         strategy_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', strategy_text)
         strategy_text_plain = re.sub(r'^#{1,4}\s+', '', strategy_text_plain, flags=re.MULTILINE)
@@ -1829,6 +1935,7 @@ with st.sidebar:
 
 """)
         # 复制到剪贴板按钮 - 健康解讀版
+        health_text = append_independent_review(health_text, review_criteria["健康解讀"])
         health_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', health_text)
         health_text_plain = re.sub(r'^#{1,4}\s+', '', health_text_plain, flags=re.MULTILINE)
         health_text_plain = health_text_plain.strip()
@@ -2033,6 +2140,7 @@ with st.sidebar:
 
 """)
         # 复制到剪贴板按钮 - 学业分析版
+        academic_text = append_independent_review(academic_text, review_criteria["進學之道"])
         academic_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', academic_text)
         academic_text_plain = re.sub(r'^#{1,4}\s+', '', academic_text_plain, flags=re.MULTILINE)
         academic_text_plain = academic_text_plain.strip()
@@ -2267,6 +2375,7 @@ Part 8: 報告驗證與迭代優化
 
 """)
         # 复制到剪贴板按钮 - 職涯規劃版
+        corporate_text = append_independent_review(corporate_text, review_criteria["職涯規劃"])
         corporate_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', corporate_text)
         corporate_text_plain = re.sub(r'^#{1,4}\s+', '', corporate_text_plain, flags=re.MULTILINE)
         corporate_text_plain = corporate_text_plain.strip()
@@ -2428,6 +2537,7 @@ Part 8: 報告驗證與迭代優化
 
 """)
         # 复制到剪贴板按钮 - 天象解讀者版
+        weather_text = append_independent_review(weather_text, review_criteria["天象解讀"])
         weather_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', weather_text)
         weather_text_plain = re.sub(r'^#{1,4}\s+', '', weather_text_plain, flags=re.MULTILINE)
         weather_text_plain = weather_text_plain.strip()
@@ -2550,6 +2660,7 @@ Part 8: 報告驗證與迭代優化
 - **色彩與小物：** 可用喜歡的五行色系、自在的衣著、兩人都感興趣的一本書來開話題，不賦予保證吸引對方的效果。
 """)
         # 复制到剪贴板按钮 - 深情解碼師版
+        heart_text = append_independent_review(heart_text, review_criteria["情感解碼"])
         heart_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', heart_text)
         heart_text_plain = re.sub(r'^#{1,4}\s+', '', heart_text_plain, flags=re.MULTILINE)
         heart_text_plain = heart_text_plain.strip()
@@ -2725,6 +2836,7 @@ Part 8: 報告驗證與迭代優化
 財富報告保留一句固定聲明，不加填空：「📌 假設與不確定性聲明：依本次排盤解讀，輔助盤不主導格局。本分析為命理與行為金融比喻，非真實投資建議。」
 """)
         # 复制到剪贴板按钮 - 命運財富戰略官版
+        wealth_text = append_independent_review(wealth_text, review_criteria["財富戰略"])
         wealth_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', wealth_text)
         wealth_text_plain = re.sub(r'^#{1,4}\s+', '', wealth_text_plain, flags=re.MULTILINE)
         wealth_text_plain = wealth_text_plain.strip()
@@ -2816,6 +2928,7 @@ Part 8: 報告驗證與迭代優化
 
 """)
         # 复制到剪贴板按钮 - RPG 裝備鑑定版
+        rpg_text = append_independent_review(rpg_text, review_criteria["RPG 裝備"])
         rpg_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', rpg_text)
         rpg_text_plain = re.sub(r'^#{1,4}\s+', '', rpg_text_plain, flags=re.MULTILINE)
         rpg_text_plain = rpg_text_plain.strip()

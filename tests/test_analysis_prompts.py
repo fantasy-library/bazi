@@ -153,6 +153,34 @@ class AnalysisPromptTests(unittest.TestCase):
                 plain = re.sub(r"^#{1,4}\s+", "", plain, flags=re.MULTILINE)
                 self.assertEqual(plain.split(), copy.split())
 
+    def test_each_prompt_ends_with_its_own_review_criteria(self):
+        markers = {
+            "基礎分析": "沒有把身強寫成身體強壯",
+            "數據版圖": "沒有另造分數",
+            "流年預演": "十二個節月各有一列",
+            "家庭總論": "沒有推出誰患病、離開或壽數",
+            "戰略分析": "近三年每一年都有一個可觀察的做法",
+            "健康解讀": "並註明不是醫療診斷",
+            "進學之道": "沒有把盤面傾向換算成確切學位或分數",
+            "職涯規劃": "沒有把命盤直接寫成已經錄取或已經升職",
+            "天象解讀": "沒有從意象再推出必然發生的事件",
+            "情感解碼": "沒有評斷對方人品",
+            "財富戰略": "這不是真實投資建議",
+            "RPG 裝備": "不是固定武器清單",
+        }
+        self.assertEqual(len(self.app.sidebar.expander), len(markers))
+        for panel in self.app.sidebar.expander:
+            topic = panel.label.split(" ", 1)[1]
+            with self.subTest(topic=topic):
+                copy = clipboard_text(panel)
+                self.assertEqual(copy.count("【獨立評審】"), 1)
+                self.assertIn("至少 2 個評審判定全部標準通過", copy)
+                self.assertIn("最多迭代 5 輪", copy)
+                self.assertIn(markers[topic], copy)
+                self.assertIn("一般中學生能看懂每段在說什麼", copy)
+                self.assertIn("上文下理、結構完整", copy)
+                self.assertTrue(copy.rstrip().endswith("先用工具驗證，再交給評審。"))
+
     def test_hour_state_in_each_display_and_copy(self):
         self.app.selectbox(key="hour_input").select(0)
         self.app.selectbox(key="minute_input").select(10)
