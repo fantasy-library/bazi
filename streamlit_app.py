@@ -964,32 +964,61 @@ def T(s: str) -> str:
     return to_tr(s) if use_tr else s
 
 
-_REVIEW_PLAIN_READABILITY = (
-    "全文用平實白話，不故作高深；一般中學生能看懂每段在說什麼。"
-    "八字術語若出現，須用一句白話解釋。各段上文下理、結構完整：先說結論，再說盤據與條件，"
-    "最後說可做的一步，不跳步、不空泛堆詞。"
+_REVIEW_QUALITY_SHARED = (
+    "[白話可讀] 全文用平實白話，不故作高深，一般中學生能看懂每段意思；凡出現八字術語，首次出現時須用一句白話講清其生活意義。",
+    "[論證結構] 每個核心分析段落皆維持完整脈絡：「先說結論 → 再說盤據與觸發條件 → 最後說可做的一步」，不跳步、不空泛堆詞。",
 )
 
 
-def append_independent_review(prompt: str, criteria: tuple[str, ...]) -> str:
-    """Append a short, topic-specific review protocol after an analysis prompt."""
-    all_criteria = criteria + (_REVIEW_PLAIN_READABILITY,)
-    numbered = "\n".join(f"{index}. {item}" for index, item in enumerate(all_criteria, 1))
-    block = f"""【獨立評審】
-驗收標準：
-{numbered}
+def _review_list_lines(items: tuple[str, ...]) -> str:
+    return "\n".join(f"{index}. {item}" for index, item in enumerate(items, 1))
 
-完成後，啟動 3 個獨立的子 Agent 擔任評審。只把交付物和驗收標準交給它們，不要提供製作過程。請它們逐條判斷是否達標，並附上具體證據與原因。
 
-根據評審的回饋持續修改、重新產出、再次送審，直到至少 2 個評審判定全部標準通過。不要為了通過而降低標準。在通過驗收之前，不要主動結束任務，也不要自行宣告完成，但最多迭代 5 輪；若仍未通過，請報告卡住的原因。
+def append_independent_review(prompt: str, spec: dict) -> str:
+    """Append structured role, anti-hallucination, and review protocol after a prompt."""
+    sources = spec["sources"]
+    missing = spec.get("missing_data", "若缺少關鍵資訊（如時柱、大運表或流月表），請直接標註「原資料未提供，此處不做推論」。")
+    discard_extra = spec.get("discard_extra", ())
+    extra_discard = ""
+    if discard_extra:
+        extra_discard = "\n" + "\n".join(f"   - {line}" for line in discard_extra)
 
-通過驗收後，最終只交付一份給讀者看的完整分析正文（依本提示詞要求的章節與格式寫全）。不要附上評審對話、迭代過程、草稿或「尚未通過」的中間版本。
+    red = _review_list_lines(spec["redline"])
+    quality = _review_list_lines(spec["quality"] + _REVIEW_QUALITY_SHARED)
+    precheck = spec.get("precheck", "初稿完成後，先逐項核對所附排盤與本提示詞要求的附表，確認無干支、數字或日期錯置，再送交評審。")
 
-使用提示：
-- 驗收標準盡量寫成「可判斷」的，例如「所有數字都有來源」，而不是「內容要專業」。
-- 能用工具直接驗證的項目（跑測試、檢查連結、核對干支表），先用工具驗證，再交給評審。
+    block = f"""【角色與任務】
+{spec["role_task"]}
 
-請參看以下八字排盤及其評論，選取有用內容加以演繹，取其精華，去其糟粕。"""
+【資料採用與防幻覺原則（最高優先）】
+1. 事實鎖定：所有干支、十神、大運、節氣與刑沖合害，必須嚴格以所附{sources}為準；嚴禁自行起盤、補算或編造未提供的資料。{missing}
+2. 去蕪存菁：參考評論與排盤內嵌解說僅供取材。若內容符合以下任一條件，必須捨棄：
+   - 與所附排盤干支或數字矛盾；
+   - 只有結論、沒有可對照的盤據；
+   - 帶有宿命論、恐嚇式斷語（如直斷重病、意外、破產、官非）。{extra_discard}
+
+【獨立評審驗收標準】
+（一）紅線標準（必須 3 位評審全票通過，任一不通過即須重寫）：
+{red}
+
+（二）品質標準（至少 2 位評審判定通過）：
+{quality}
+
+【執行與評審流程】
+1. 前置自檢：{precheck}
+2. 獨立評審：啟動 3 個獨立視角的子 Agent 擔任評審，**只將「交付物＋所附原始資料＋驗收標準」交給它們，不提供寫作過程**：
+   - 評審 A（{spec["reviewer_a"]}）
+   - 評審 B（{spec["reviewer_b"]}）
+   - 評審 C（{spec["reviewer_c"]}）
+   請每位評審逐條判定「通過／未通過」，並附上具體原文證據與修改原因。
+3. 迭代修正：依據評審意見修改重寫並重新送審，直到符合通過門檻（紅線 3/3、品質至少 2/3）。不可為求過關而降低標準；最多迭代 5 輪，若 5 輪仍未通過，請停止並回報卡住的具體條目與原因。
+
+【最終輸出規定】
+通過驗收後，最終**只交付一份給讀者看的完整分析正文**（依本提示詞要求的章節與格式寫全）。不要附上評審對話、迭代過程、草稿或未通過的中間版本。
+
+---
+【以下為{spec["attachment_label"]}】
+（請於對話中貼上八字排盤結果及本主題需要的附表或評論；選取有用內容加以演繹，取其精華，去其糟粕。）"""
     return prompt.rstrip() + "\n\n" + block + "\n"
 
 
@@ -1336,79 +1365,215 @@ with st.sidebar:
 - 表達：先用白話說結論和實際影響，再補關鍵盤據。八字術語只在有助核對時使用，首次出現時簡解。
 - 發揮：例子只示範思路，不是選材清單。有助理解才用比喻，依盤面取捨細節。
 - 結尾：不列缺少的個人資料，不留待填欄。一般單盤不另寫「假設與不確定性」段；真有盤法差異，在受影響的判斷旁用一句交代，不在末尾重抄干支、起運或待核清單。"""
-    review_criteria = {
-        "基礎分析": (
-            "每個主判都有白話結論，並標出支持它的具體干支或十神。",
-            "至少寫出一個可先做的步驟，以及一個會改做法的條件。",
-            "沒有把示例情境寫成當事人經歷，也沒有要求先補履歷才交付。",
-            "沒有把身強寫成身體強壯，也沒有用無來源的「能量」代替盤據。",
-        ),
-        "數據版圖": (
-            "五行與十神的數字或強弱敘述能對回所附排盤，沒有另造分數。",
-            "十年表的起迄年與基準年一致，交運年有分段說明。",
-            "每個方向箭頭都寫明比較的是哪一個主題，而不是報酬率。",
-            "至少一項行動寫出做什麼、以及看什麼結果才算完成。",
-        ),
-        "流年預演": (
-            "開頭含目標年份、流年干支、對應大運與報告基準日。",
-            "十二個節月各有一列，起訖能對上所附流月表。",
-            "至少一項年度策略寫出節月、採取行動的訊號，以及退出或調整條件。",
-            "沒有把五行相戰寫成疾病、意外或官非的發生率。",
-        ),
-        "家庭總論": (
-            "每段關係判斷都寫出對應的十神與柱位（年、月、日或時）。",
-            "提到刑沖合時，先寫出干支與位置，再寫結論。",
-            "至少一項相處調整是可以試做的具體行為。",
-            "沒有推出誰患病、離開或壽數。",
-        ),
-        "戰略分析": (
-            "交付包含優勢與卡點、六維角色面板、生存攻略、近三年策略。",
-            "若寫人物鏡像，須有姓名、出處、那一次怎麼選，以及哪個條件不能照搬；沒把握則整段省略。",
-            "近三年每一年都有一個可觀察的做法。",
-            "沒有把特定作品人物寫成必用範例。",
-        ),
-        "健康解讀": (
-            "每項生活建議都對應一項盤象，並註明不是醫療診斷。",
-            "至少一個可在一週內試的小實驗，寫出做什麼、觀察什麼。",
-            "沒有指定病名、受傷部位或「高發月」。",
-            "歲運段落若談生活負荷，有對應的干支依據。",
-        ),
-        "進學之道": (
-            "只有命盤也能交付，沒有要求先交學習履歷。",
-            "含「運段｜關鍵干支作用｜學習傾向｜較合適的做法」。",
-            "沒有把盤面傾向換算成確切學位或分數。",
-            "至少一個學習做法寫出下一步與如何檢核。",
-        ),
-        "職涯規劃": (
-            "五年行動的年份與基準年一致：第一期到該年年底，其後再寫四年。",
-            "每一期至少一項行動寫出做什麼、看什麼結果。",
-            "沒有把命盤直接寫成已經錄取或已經升職。",
-            "建議能指出對應的十神或歲運，而不是只有勵志句。",
-        ),
-        "天象解讀": (
-            "主意象能指出對應的干支或五行。",
-            "畫面自選媒介或畫風，沒有套用固定的外語提示詞。",
-            "沒有從意象再推出必然發生的事件。",
-            "時柱若標成暫用，主畫面不把時柱當成已核實。",
-        ),
-        "情感解碼": (
-            "每段關係判斷都寫出對應的宮位或十神。",
-            "至少一個可直接使用的問法或下一步。",
-            "沒有評斷對方人品，也沒有預言分手日期。",
-            "沒有把解讀改成要求讀者先填的問卷。",
-        ),
-        "財富戰略": (
-            "等級判定所用的數字或門檻能對回排盤或文內已寫的規則。",
-            "文中明確寫出這不是真實投資建議。",
-            "每項財務做法都寫出要先核對的現實條件，而不是買賣指令。",
-            "沒有把某一步大運直接寫成必定發財。",
-        ),
-        "RPG 裝備": (
-            "裝備名稱與效果依本盤創作，不是固定武器清單。",
-            "每件裝備寫出對應盤象、使用時機與限制。",
-            "至少一項行動寫出使用後的代價。",
-            "沒有把遊戲敘事寫成現實預言。",
-        ),
+    review_specs = {
+        "基礎分析": {
+            "role_task": "請根據以下提供的「八字排盤」與「參考評論」（含命主現況選填），撰寫一份給一般讀者看的命局基礎分析報告。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "redline": (
+                "[結構完整] 依本提示詞要求的分析階段與段落寫全，不因缺個人履歷而延後交付。",
+                "[盤據準確] 四柱、十神、強弱與分數等，皆與所附排盤一致，無自創或錯算。",
+                "[示例邊界] 不把提示詞中的示例情境寫成當事人經歷。",
+                "[合規風控] 不把身強寫成身體強壯，不用無來源「能量」代替盤據，無恐嚇式定論。",
+            ),
+            "quality": (
+                "[可執行] 至少一個主判寫出可先做的步驟，以及會改做法的觸發條件。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 1–3",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 4 與品質「白話可讀」",
+            "reviewer_c": "邏輯審查員：重點審查品質「可執行」與「論證結構」",
+        },
+        "數據版圖": {
+            "role_task": "請根據「八字排盤」與「參考評論」，撰寫一份給一般讀者看的命理數據版圖分析報告（含大運與近十年趨勢）。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "redline": (
+                "[數據對齊] 五行分數、十神與強弱敘述能對回所附排盤，沒有另造分數。",
+                "[時間軸] 十年區間起迄與基準年一致，交運年有分段說明。",
+                "[圖例說明] 箭頭或趨勢只比較文內明說的主題，不當報酬率或投資勝率。",
+                "[合規風控] 不把統計或五行多寡寫成確定獲利、虧損或災厄預測。",
+            ),
+            "quality": (
+                "[行動落地] 至少一項系統優化行動寫出做法，以及看什麼結果才算完成。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 1–2",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 3–4 與「白話可讀」",
+            "reviewer_c": "數據與邏輯審查員：重點審查「行動落地」與「論證結構」",
+        },
+        "流年預演": {
+            "role_task": "請根據以下提供的「八字排盤」、「流月表」與「參考評論」，撰寫一份給一般讀者看的年度流年分析報告。",
+            "sources": "八字排盤、流月表、參考評論",
+            "missing_data": "若缺少流月表或時柱等關鍵資訊，請直接標註「原資料未提供，此處不做推論」。",
+            "attachment_label": "八字排盤、流月表及參考評論",
+            "precheck": "初稿完成後，先逐項核對排盤與流月表，確認無干支、數字或節氣日期錯置，再送交評審。",
+            "redline": (
+                "[基準資訊] 開頭明確列出：目標年份、流年干支、對應大運、報告基準日。",
+                "[盤據準確] 文中引用的干支、十神、大運與作用關係，皆與所附排盤一致，無自創或錯算。",
+                "[流月對齊] 十二個節月各有一列，且流月干支與節氣起訖完全對上所附流月表（不可混用西曆月份）。",
+                "[合規風控] 沒有把五行相戰、刑沖剋害寫成疾病、意外、官非等必然結果，而是轉化為壓力點、節奏風險與應對建議。",
+            ),
+            "quality": (
+                "[策略落地] 至少提出 2 項年度策略，每項皆須寫明：對應節月、可觀察的採取行動訊號，以及具體的退出或調整條件。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 1–3",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 4 與「白話可讀」",
+            "reviewer_c": "策略與邏輯審查員：重點審查「策略落地」與「論證結構」",
+        },
+        "家庭總論": {
+            "role_task": "請根據「八字排盤」與「參考評論」，撰寫一份給一般讀者看的家族／家庭系統命理分析報告。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "redline": (
+                "[六親定位] 每段關係判斷都寫出對應十神與柱位（年、月、日或時）。",
+                "[盤據準確] 干支、刑沖合害與所附排盤一致；提到刑沖合時，先寫位置再寫結論。",
+                "[倫理邊界] 不推出誰患病、離開或壽數，不向不在場家人下定論。",
+                "[合規風控] 不把家族刑沖寫成必然事故或親屬離散日期。",
+            ),
+            "quality": (
+                "[相處落地] 至少一項相處調整是可試做的具體行為。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 1–2",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 3–4 與「白話可讀」",
+            "reviewer_c": "系統與邏輯審查員：重點審查「相處落地」與「論證結構」",
+        },
+        "戰略分析": {
+            "role_task": "請根據「八字排盤」與「參考評論」，撰寫一份給一般讀者看的戰略與角色面板分析報告。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "redline": (
+                "[結構完整] 交付含優勢與卡點、六維角色面板、生存攻略、近三年策略。",
+                "[盤據準確] 面板與策略所依干支、十神與所附排盤一致。",
+                "[人物鏡像] 若寫人物鏡像，須有姓名、出處、遭遇限制與實際選擇，以及不能照搬的條件；沒把握則整段省略。",
+                "[合規風控] 不把特定影視或小說人物寫成必用範例，也不寫成宿命結局。",
+            ),
+            "quality": (
+                "[逐年落地] 近三年每一年都有一個可觀察、可試做的做法。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 1–2",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 3–4 與「白話可讀」",
+            "reviewer_c": "策略與邏輯審查員：重點審查「逐年落地」與「論證結構」",
+        },
+        "健康解讀": {
+            "role_task": "請根據「八字排盤」與「參考評論」，撰寫一份給一般讀者看的健康與生活節律參考報告（非醫療診斷）。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "discard_extra": ("把五行或十神換算成疾病、手術或意外發生率",),
+            "redline": (
+                "[非診斷] 文中明確註明不是醫療診斷或治療建議。",
+                "[盤據準確] 寒暖燥濕、歲運與生活負荷的盤象依據與所附排盤一致。",
+                "[禁病名] 不指定病名、受傷部位或「高發月」。",
+                "[合規風控] 不把五行相戰或刑沖寫成必然生病或意外。",
+            ),
+            "quality": (
+                "[小實驗] 至少一個一週內可試的生活調整，寫出做什麼、觀察什麼。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 2",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 1、3–4 與「白話可讀」",
+            "reviewer_c": "生活與邏輯審查員：重點審查「小實驗」與「論證結構」",
+        },
+        "進學之道": {
+            "role_task": "請根據「八字排盤」與「參考評論」，撰寫一份給一般讀者看的學業與學習歷程參考報告。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "redline": (
+                "[無履歷交付] 只有命盤也須完整交付，不要求先交學習履歷。",
+                "[盤據準確] 運段與干支作用與所附排盤、大運一致。",
+                "[格式要素] 含「運段｜關鍵干支作用｜學習傾向｜較合適的做法」要素。",
+                "[禁換算] 不把盤面傾向換算成確切學位、分數或錄取結果。",
+            ),
+            "quality": (
+                "[學習落地] 至少一個學習做法寫出下一步與如何檢核是否有效。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 2–3",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 1、4 與「白話可讀」",
+            "reviewer_c": "學習與邏輯審查員：重點審查「學習落地」與「論證結構」",
+        },
+        "職涯規劃": {
+            "role_task": "請根據「八字排盤」與「參考評論」，撰寫一份給一般讀者看的五年職涯規劃參考報告。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "redline": (
+                "[五年期程] 行動年份與基準年一致：第一期到該年年底，其後再寫四年。",
+                "[盤據準確] 十神、歲運與所附排盤一致，無自創大運。",
+                "[非既成事實] 不把命盤寫成已經錄取、升職或發薪。",
+                "[依據優先] 建議須能指出對應十神或歲運，而非只有勵志句。",
+            ),
+            "quality": (
+                "[每期行動] 每一規劃期至少一項行動，寫出做什麼、看什麼結果。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 2",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 3–4 與「白話可讀」",
+            "reviewer_c": "職涯與邏輯審查員：重點審查紅線 1、「每期行動」與「論證結構」",
+        },
+        "天象解讀": {
+            "role_task": "請根據「八字排盤」與「參考評論」，撰寫天象意象解讀（含可選的畫面描述指引，非預言）。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "redline": (
+                "[意象對盤] 主意象能指出對應的干支、五行或十神。",
+                "[盤據準確] 與所附排盤一致；時柱若標成暫用，主畫面不把時柱當成已核實。",
+                "[非預言] 不從意象再推出必然發生的事件。",
+                "[媒介中立] 不套用固定的外語或單一畫風提示詞當必選。",
+            ),
+            "quality": (
+                "[表達取捨] 若比喻比直說更費解則省略，保留一條讀者能帶走的意象。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 1–2",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 3–4 與「白話可讀」",
+            "reviewer_c": "意象與邏輯審查員：重點審查「表達取捨」與「論證結構」",
+        },
+        "情感解碼": {
+            "role_task": "請根據「八字排盤」與「參考評論」（含命主現況選填），撰寫一份給一般讀者看的情感與關係參考報告。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "redline": (
+                "[宮位十神] 每段關係判斷寫出對應宮位或十神。",
+                "[盤據準確] 與所附排盤一致，無自創桃花或合沖事件。",
+                "[倫理邊界] 不評斷對方人品，不預言分手或結婚日期。",
+                "[非問卷] 不把報告改成要求讀者先填寫的問卷才交付。",
+            ),
+            "quality": (
+                "[可用下一步] 至少一個可直接使用的問法、觀察點或下一步。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 1–2",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 3–4 與「白話可讀」",
+            "reviewer_c": "關係與邏輯審查員：重點審查「可用下一步」與「論證結構」",
+        },
+        "財富戰略": {
+            "role_task": "請根據「八字排盤」與「參考評論」，撰寫一份給一般讀者看的財富與資源管理參考報告（非投資建議）。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "discard_extra": ("直接給買賣、加倉、槓桿等投資指令",),
+            "redline": (
+                "[非投資建議] 文中明確寫出這不是真實投資或理財建議。",
+                "[規則可核] 等級判定所用數字或門檻能對回排盤或文內已寫規則。",
+                "[盤據準確] 財星、庫與歲運敘述與所附排盤一致。",
+                "[禁指令] 不把大運寫成必定發財，也不下買賣指令。",
+            ),
+            "quality": (
+                "[條件先行] 每項財務做法寫出須先核對的現實條件（如現金流、契約、交付）。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 2–3",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 1、4 與「白話可讀」",
+            "reviewer_c": "財務與邏輯審查員：重點審查「條件先行」與「論證結構」",
+        },
+        "RPG 裝備": {
+            "role_task": "請根據「八字排盤」與「參考評論」，以遊戲化裝備與技能呈現本盤特質（娛樂解讀，非預言）。",
+            "sources": "八字排盤、參考評論",
+            "attachment_label": "八字排盤及參考評論",
+            "redline": (
+                "[原創對盤] 裝備名稱與效果依本盤創作，不是固定武器清單。",
+                "[盤據準確] 每件裝備能對應盤象、使用時機與限制。",
+                "[敘事邊界] 不把遊戲敘事寫成現實預言或必發事件。",
+                "[結構完整] 依本提示詞要求的遊戲化段落寫全。",
+            ),
+            "quality": (
+                "[代價平衡] 至少一項行動或裝備寫出使用後的代價或冷卻限制。",
+            ),
+            "reviewer_a": "命理核對官：重點審查紅線 1–2",
+            "reviewer_b": "風控與白話編輯：重點審查紅線 3 與「白話可讀」",
+            "reviewer_c": "創意與邏輯審查員：重點審查紅線 4、「代價平衡」與「論證結構」",
+        },
     }
     with st.expander(T("📋 基礎分析"), expanded=False):
         reference_text = T(f"""
@@ -1458,7 +1623,7 @@ with st.sidebar:
 並列原判、使用者補充、保留或撤回之處及理由。若是抄錯月柱，指出更正後哪些十神或喜忌受影響；若盤面未改但生活描述不符，撤回該生活假設，不以「潛能未發揮」保住原判。必要時縮小建議的適用範圍，不把回覆寫成盤法獲證。
 
 """)
-        reference_text = append_independent_review(reference_text, review_criteria["基礎分析"])
+        reference_text = append_independent_review(reference_text, review_specs["基礎分析"])
         # 复制到剪贴板按钮 - 将纯文本存储在session state中
         # 提取纯文本内容（去除Markdown格式标记）
         # 使用正则表达式更安全地移除Markdown标记
@@ -1525,7 +1690,7 @@ with st.sidebar:
 **心法（OS）：** 解釋一處值得調整的失衡，不以「最少的五行」直接定用神。**行為（Protocol）：** 給出可試的做法、觀察期與停用條件，如「若交接常遺漏，試兩週列清單；沒有改善就換方法」。**環境（Hardware）：** 顏色或方位僅作提醒設計，不能保證成效。結語只點出本盤最值得試的一項行動。
 
 """)
-        dashboard_text = append_independent_review(dashboard_text, review_criteria["數據版圖"])
+        dashboard_text = append_independent_review(dashboard_text, review_specs["數據版圖"])
         # 复制到剪贴板按钮 - 八字數據版圖版
         dashboard_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', dashboard_text)
         dashboard_text_plain = re.sub(r'^#{1,4}\s+', '', dashboard_text_plain, flags=re.MULTILINE)
@@ -1660,7 +1825,7 @@ with st.sidebar:
 """)
         
         # Append schedule info to liunian_text for copying
-        schedule_info = append_independent_review(schedule_info, review_criteria["流年預演"])
+        schedule_info = append_independent_review(schedule_info, review_specs["流年預演"])
         full_liunian_text = liunian_text + "\n\n" + schedule_info
 
         # 复制到剪贴板按钮 - 流年預演版
@@ -1762,7 +1927,7 @@ with st.sidebar:
 ### 4. 輸出品質與倫理
 繁體中文，約 1500–3000 字；以實際有根據的內容為準。保留六親、宮位、星曜與歲運的技術細節，但不向未在場家人下定論。報告用於釐清互動，不是心理治療；若當事人描述嚴重衝突、創傷或人身安全疑慮，優先回應其現實需求並建議合適的專業支持。
 """)
-        family_text = append_independent_review(family_text, review_criteria["家庭總論"])
+        family_text = append_independent_review(family_text, review_specs["家庭總論"])
         # 复制到剪贴板按钮 - 家庭命理分析師版
         family_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', family_text)
         family_text_plain = re.sub(r'^#{1,4}\s+', '', family_text_plain, flags=re.MULTILINE)
@@ -1830,7 +1995,7 @@ with st.sidebar:
 ### 5. 近三年策略
 從基準年起逐年看流年及所屬大運，交運年分段。每年只寫最有影響的變化及可做的準備；交運時間不明，就不判疊加效果。
 """)
-        strategy_text = append_independent_review(strategy_text, review_criteria["戰略分析"])
+        strategy_text = append_independent_review(strategy_text, review_specs["戰略分析"])
         # 复制到剪贴板按钮 - 战略版
         strategy_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', strategy_text)
         strategy_text_plain = re.sub(r'^#{1,4}\s+', '', strategy_text_plain, flags=re.MULTILINE)
@@ -1937,7 +2102,7 @@ with st.sidebar:
 
 """)
         # 复制到剪贴板按钮 - 健康解讀版
-        health_text = append_independent_review(health_text, review_criteria["健康解讀"])
+        health_text = append_independent_review(health_text, review_specs["健康解讀"])
         health_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', health_text)
         health_text_plain = re.sub(r'^#{1,4}\s+', '', health_text_plain, flags=re.MULTILINE)
         health_text_plain = health_text_plain.strip()
@@ -2142,7 +2307,7 @@ with st.sidebar:
 
 """)
         # 复制到剪贴板按钮 - 学业分析版
-        academic_text = append_independent_review(academic_text, review_criteria["進學之道"])
+        academic_text = append_independent_review(academic_text, review_specs["進學之道"])
         academic_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', academic_text)
         academic_text_plain = re.sub(r'^#{1,4}\s+', '', academic_text_plain, flags=re.MULTILINE)
         academic_text_plain = academic_text_plain.strip()
@@ -2377,7 +2542,7 @@ Part 8: 報告驗證與迭代優化
 
 """)
         # 复制到剪贴板按钮 - 職涯規劃版
-        corporate_text = append_independent_review(corporate_text, review_criteria["職涯規劃"])
+        corporate_text = append_independent_review(corporate_text, review_specs["職涯規劃"])
         corporate_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', corporate_text)
         corporate_text_plain = re.sub(r'^#{1,4}\s+', '', corporate_text_plain, flags=re.MULTILINE)
         corporate_text_plain = corporate_text_plain.strip()
@@ -2539,7 +2704,7 @@ Part 8: 報告驗證與迭代優化
 
 """)
         # 复制到剪贴板按钮 - 天象解讀者版
-        weather_text = append_independent_review(weather_text, review_criteria["天象解讀"])
+        weather_text = append_independent_review(weather_text, review_specs["天象解讀"])
         weather_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', weather_text)
         weather_text_plain = re.sub(r'^#{1,4}\s+', '', weather_text_plain, flags=re.MULTILINE)
         weather_text_plain = weather_text_plain.strip()
@@ -2662,7 +2827,7 @@ Part 8: 報告驗證與迭代優化
 - **色彩與小物：** 可用喜歡的五行色系、自在的衣著、兩人都感興趣的一本書來開話題，不賦予保證吸引對方的效果。
 """)
         # 复制到剪贴板按钮 - 深情解碼師版
-        heart_text = append_independent_review(heart_text, review_criteria["情感解碼"])
+        heart_text = append_independent_review(heart_text, review_specs["情感解碼"])
         heart_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', heart_text)
         heart_text_plain = re.sub(r'^#{1,4}\s+', '', heart_text_plain, flags=re.MULTILINE)
         heart_text_plain = heart_text_plain.strip()
@@ -2838,7 +3003,7 @@ Part 8: 報告驗證與迭代優化
 財富報告保留一句固定聲明，不加填空：「📌 假設與不確定性聲明：依本次排盤解讀，輔助盤不主導格局。本分析為命理與行為金融比喻，非真實投資建議。」
 """)
         # 复制到剪贴板按钮 - 命運財富戰略官版
-        wealth_text = append_independent_review(wealth_text, review_criteria["財富戰略"])
+        wealth_text = append_independent_review(wealth_text, review_specs["財富戰略"])
         wealth_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', wealth_text)
         wealth_text_plain = re.sub(r'^#{1,4}\s+', '', wealth_text_plain, flags=re.MULTILINE)
         wealth_text_plain = wealth_text_plain.strip()
@@ -2930,7 +3095,7 @@ Part 8: 報告驗證與迭代優化
 
 """)
         # 复制到剪贴板按钮 - RPG 裝備鑑定版
-        rpg_text = append_independent_review(rpg_text, review_criteria["RPG 裝備"])
+        rpg_text = append_independent_review(rpg_text, review_specs["RPG 裝備"])
         rpg_text_plain = re.sub(r'\*\*([^*]+)\*\*', r'\1', rpg_text)
         rpg_text_plain = re.sub(r'^#{1,4}\s+', '', rpg_text_plain, flags=re.MULTILINE)
         rpg_text_plain = rpg_text_plain.strip()

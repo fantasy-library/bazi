@@ -16,6 +16,12 @@ USE_HOUR = "按所附排盤的時柱直接解讀"
 PLAIN_LANGUAGE = "先用白話說結論和實際影響"
 OPEN_EXAMPLES = "例子只示範思路，不是選材清單"
 EXAMPLE_LABEL = "只示範具體程度，請另選情境："
+def _attachment_label_for_topic(topic: str) -> str:
+    if topic == "流年預演":
+        return "八字排盤、流月表及參考評論"
+    return "八字排盤及參考評論"
+
+
 EXAMPLE_DETAILS = {
     "基礎分析": "先確認誰拍板",
     "數據版圖": "做得出來",
@@ -155,17 +161,17 @@ class AnalysisPromptTests(unittest.TestCase):
 
     def test_each_prompt_ends_with_its_own_review_criteria(self):
         markers = {
-            "基礎分析": "沒有把身強寫成身體強壯",
+            "基礎分析": "不把身強寫成身體強壯",
             "數據版圖": "沒有另造分數",
-            "流年預演": "十二個節月各有一列",
-            "家庭總論": "沒有推出誰患病、離開或壽數",
-            "戰略分析": "近三年每一年都有一個可觀察的做法",
-            "健康解讀": "並註明不是醫療診斷",
-            "進學之道": "沒有把盤面傾向換算成確切學位或分數",
-            "職涯規劃": "沒有把命盤直接寫成已經錄取或已經升職",
-            "天象解讀": "沒有從意象再推出必然發生的事件",
-            "情感解碼": "沒有評斷對方人品",
-            "財富戰略": "這不是真實投資建議",
+            "流年預演": "[流月對齊]",
+            "家庭總論": "不推出誰患病、離開或壽數",
+            "戰略分析": "[逐年落地]",
+            "健康解讀": "不是醫療診斷",
+            "進學之道": "[禁換算]",
+            "職涯規劃": "不把命盤寫成已經錄取",
+            "天象解讀": "[非預言]",
+            "情感解碼": "不預言分手",
+            "財富戰略": "不是真實投資",
             "RPG 裝備": "不是固定武器清單",
         }
         self.assertEqual(len(self.app.sidebar.expander), len(markers))
@@ -173,17 +179,18 @@ class AnalysisPromptTests(unittest.TestCase):
             topic = panel.label.split(" ", 1)[1]
             with self.subTest(topic=topic):
                 copy = clipboard_text(panel)
-                self.assertEqual(copy.count("【獨立評審】"), 1)
-                self.assertIn("至少 2 個評審判定全部標準通過", copy)
+                self.assertEqual(copy.count("【角色與任務】"), 1)
+                self.assertIn("【資料採用與防幻覺原則（最高優先）】", copy)
+                self.assertIn("【獨立評審驗收標準】", copy)
+                self.assertIn("紅線 3/3、品質至少 2/3", copy)
                 self.assertIn("最多迭代 5 輪", copy)
                 self.assertIn(markers[topic], copy)
-                self.assertIn("一般中學生能看懂每段在說什麼", copy)
-                self.assertIn("上文下理、結構完整", copy)
+                self.assertIn("一般中學生能看懂每段意思", copy)
+                self.assertIn("[論證結構]", copy)
                 self.assertNotIn("驗收結果（每條標準是否通過", copy)
+                self.assertIn(_attachment_label_for_topic(topic), copy)
                 self.assertTrue(
-                    copy.rstrip().endswith(
-                        "請參看以下八字排盤及其評論，選取有用內容加以演繹，取其精華，去其糟粕。"
-                    )
+                    copy.rstrip().endswith("選取有用內容加以演繹，取其精華，去其糟粕。）")
                 )
 
     def test_hour_state_in_each_display_and_copy(self):
