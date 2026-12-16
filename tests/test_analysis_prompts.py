@@ -179,7 +179,12 @@ class AnalysisPromptTests(unittest.TestCase):
                 self.assertIn(markers[topic], copy)
                 self.assertIn("一般中學生能看懂每段在說什麼", copy)
                 self.assertIn("上文下理、結構完整", copy)
-                self.assertTrue(copy.rstrip().endswith("先用工具驗證，再交給評審。"))
+                self.assertNotIn("驗收結果（每條標準是否通過", copy)
+                self.assertTrue(
+                    copy.rstrip().endswith(
+                        "請參看以下八字排盤及其評論，選取有用內容加以演繹，取其精華，去其糟粕。"
+                    )
+                )
 
     def test_hour_state_in_each_display_and_copy(self):
         self.app.selectbox(key="hour_input").select(0)
